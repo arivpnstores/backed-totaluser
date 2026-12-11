@@ -78,11 +78,16 @@ const countA4nFile = (file, protocol) => {
     const seen = new Set();
     for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
       const fields = line.split("|").map((field) => field.trim());
-      if (protocol && !fields.includes(protocol)) continue;
+      // users.db memiliki minimal username|password|expiry. File Xray cukup
+      // berisi protocol|username, sehingga validasinya dibedakan.
+      if ((!protocol && fields.length < 3) || (protocol && fields.length < 2)) continue;
+      const lowerFields = fields.map((field) => field.toLowerCase());
+      const protocolIndex = protocol ? lowerFields.indexOf(protocol.toLowerCase()) : -1;
+      if (protocol && protocolIndex === -1) continue;
       if (!isActiveA4nLine(line)) continue;
       // Protocol biasanya field pertama pada xray-users.db; dukung juga format
       // username|protocol|... yang dipakai beberapa versi A4N.
-      const username = protocol && fields[0] === protocol ? fields[1] : fields[0];
+      const username = protocol && protocolIndex === 0 ? fields[1] : fields[0];
       if (username && !username.toLowerCase().startsWith("trial")) seen.add(username);
     }
     return seen.size;
