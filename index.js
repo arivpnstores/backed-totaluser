@@ -36,17 +36,38 @@ const countScDatabaseUsers = (callback) => {
   const database = scDatabase();
   if (!database) return callback(null);
 
+  // Samakan perhitungan dengan dashboard/menu SC 1FORCR:
+  // hanya akun berstatus AKTIF dan belum expired yang dihitung.
+  const activeWhere = `
+    UPPER(TRIM(COALESCE(status, ''))) = 'AKTIF'
+    AND (
+      TRIM(COALESCE(date_exp, '')) = ''
+      OR (
+        CASE
+          WHEN LENGTH(TRIM(COALESCE(date_exp, ''))) <= 10
+            THEN datetime(date(TRIM(date_exp)), '+1 day')
+          ELSE datetime(REPLACE(TRIM(date_exp), 'T', ' '))
+        END
+      ) > datetime('now', 'localtime')
+    )
+  `;
+
   const sql = `SELECT
-    (SELECT COUNT(*) FROM account_sshs WHERE LOWER(COALESCE(username,'')) NOT LIKE 'trial%') AS ssh,
-    (SELECT COUNT(*) FROM account_vmesses WHERE LOWER(COALESCE(username,'')) NOT LIKE 'trial%') AS vmess,
-    (SELECT COUNT(*) FROM account_vlesses WHERE LOWER(COALESCE(username,'')) NOT LIKE 'trial%') AS vless,
-    (SELECT COUNT(*) FROM account_trojans WHERE LOWER(COALESCE(username,'')) NOT LIKE 'trial%') AS trojan;`;
+    (SELECT COUNT(*) FROM account_sshs WHERE ${activeWhere}) AS ssh,
+    (SELECT COUNT(*) FROM account_vmesses WHERE ${activeWhere}) AS vmess,
+    (SELECT COUNT(*) FROM account_vlesses WHERE ${activeWhere}) AS vless,
+    (SELECT COUNT(*) FROM account_trojans WHERE ${activeWhere}) AS trojan;`;
 
   execFile("sqlite3", ["-json", database, sql], { timeout: 5000 }, (error, stdout) => {
     if (error) return callback(null);
     try {
       const row = JSON.parse(stdout)[0];
-      callback({ ssh: row.ssh, vmess: row.vmess, vless: row.vless, trojan: row.trojan });
+      callback({
+        ssh: Number(row.ssh) || 0,
+        vmess: Number(row.vmess) || 0,
+        vless: Number(row.vless) || 0,
+        trojan: Number(row.trojan) || 0,
+      });
     } catch (_error) {
       callback(null);
     }
