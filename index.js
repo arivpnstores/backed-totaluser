@@ -1,5 +1,5 @@
 const express = require("express");
-const { exec, execFile } = require("child_process");
+const { exec, execFile, execSync } = require("child_process");
 const fs = require("fs");
 
 const app = express();
@@ -101,8 +101,28 @@ const countA4nFile = (file, protocol) => {
   }
 };
 
+const countA4nSshLikeMenu = () => {
+  try {
+    // Menu menghitung hanya akun yang linux user-nya ada dan tidak locked.
+    const users = fs.readFileSync("/etc/a4nstore-tunnel/users.db", "utf8").split(/\r?\n/);
+    let count = 0;
+    for (const line of users) {
+      const fields = line.split("|").map((field) => field.trim());
+      const username = fields[0];
+      if (!username || username.toLowerCase().startsWith("trial") || !isActiveA4nLine(line)) continue;
+      try {
+        const status = execSync(`passwd -S -- ${JSON.stringify(username)}`, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+        if (!/^\S+\s+(L|LK)\b/m.test(status)) count++;
+      } catch (_error) {}
+    }
+    return count;
+  } catch (_error) {
+    return countA4nFile("/etc/a4nstore-tunnel/users.db");
+  }
+};
+
 const countDatabaseUsers = () => ({
-  ssh: countA4nFile("/etc/a4nstore-tunnel/users.db"),
+  ssh: countA4nSshLikeMenu(),
   vmess: countA4nFile("/etc/a4nstore-tunnel/xray-users.db", "vmess"),
   vless: countA4nFile("/etc/a4nstore-tunnel/xray-users.db", "vless"),
   trojan: countA4nFile("/etc/a4nstore-tunnel/xray-users.db", "trojan"),
