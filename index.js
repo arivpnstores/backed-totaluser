@@ -59,7 +59,8 @@ const countScDatabaseUsers = (callback) => {
 const isActiveA4nLine = (line, expiryIndex = 2) => {
   if (!line || line.startsWith("#")) return false;
   const fields = line.split("|").map((field) => field.trim());
-  if (!fields[0] || fields[0].toLowerCase().startsWith("trial")) return false;
+  const username = expiryIndex === 3 ? fields[1] : fields[0];
+  if (!username || username.toLowerCase().startsWith("trial")) return false;
 
   // users.db: expiry index 2. xray-users.db: protocol|username|secret|expiry,
   // sehingga expiry berada di index 3.
@@ -90,7 +91,9 @@ const countA4nFile = (file, protocol) => {
       if (protocol && lowerFields[0] !== protocol.toLowerCase()) continue;
       if (!isActiveA4nLine(line, expiryIndex)) continue;
       const username = protocol ? fields[1] : fields[0];
-      if (username && !username.toLowerCase().startsWith("trial")) seen.add(username);
+      // Menu A4N menampilkan akun trial pada kategori Xray selama belum expiry.
+      // Filter trial hanya berlaku untuk akun SSH.
+      if (username && (protocol || !username.toLowerCase().startsWith("trial"))) seen.add(username);
     }
     return seen.size;
   } catch (_error) {
