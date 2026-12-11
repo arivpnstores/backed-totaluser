@@ -56,18 +56,21 @@ const countScDatabaseUsers = (callback) => {
 // A4N menyimpan akun lama/expired di file yang sama dengan akun aktif.
 // Karena itu jangan menghitung jumlah baris saja: menu A4N hanya menampilkan
 // akun yang belum expired dan setiap username hanya boleh dihitung sekali.
-const isActiveA4nLine = (line) => {
+const isActiveA4nLine = (line, expiryIndex = 2) => {
   if (!line || line.startsWith("#")) return false;
   const fields = line.split("|").map((field) => field.trim());
   if (!fields[0] || fields[0].toLowerCase().startsWith("trial")) return false;
 
-  // Format A4N memakai tanggal YYYY-MM-DD (atau DD-MM-YYYY) pada salah satu
-  // field. Jika tanggal ditemukan, pakai tanggal tersebut sebagai expiry.
-  const date = fields.join("|").match(/(?:^|[| ])(\d{4})[-/]?(\d{2})[-/]?(\d{2})(?:$|[| ])/);
-  const dmy = fields.join("|").match(/(?:^|[| ])(\d{2})[-/](\d{2})[-/](\d{4})(?:$|[| ])/);
-  if (date || dmy) {
-    const [, a, b, c] = date || dmy;
-    const expiry = date ? new Date(`${a}-${b}-${c}T23:59:59`) : new Date(`${c}-${b}-${a}T23:59:59`);
+  // users.db: expiry index 2. xray-users.db: protocol|username|secret|expiry,
+  // sehingga expiry berada di index 3.
+  const expiryText = fields[expiryIndex] || "";
+  const expiryMatch = expiryText.match(/^(\d{4})[-/](\d{2})[-/](\d{2})$/) ||
+    expiryText.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+  if (expiryMatch) {
+    const [, a, b, c] = expiryMatch;
+    const expiry = expiryMatch[1].length === 4
+      ? new Date(`${a}-${b}-${c}T23:59:59`)
+      : new Date(`${c}-${b}-${a}T23:59:59`);
     if (!Number.isNaN(expiry.valueOf()) && expiry < new Date()) return false;
   }
   return true;
@@ -80,14 +83,13 @@ const countA4nFile = (file, protocol) => {
       const fields = line.split("|").map((field) => field.trim());
       // users.db memiliki minimal username|password|expiry. File Xray cukup
       // berisi protocol|username, sehingga validasinya dibedakan.
-      if ((!protocol && fields.length < 3) || (protocol && fields.length < 2)) continue;
+      const expiryIndex = protocol ? 3 : 2;
+      if (fields.length <= expiryIndex) continue;
       const lowerFields = fields.map((field) => field.toLowerCase());
-      const protocolIndex = protocol ? lowerFields.indexOf(protocol.toLowerCase()) : -1;
-      if (protocol && protocolIndex === -1) continue;
-      if (!isActiveA4nLine(line)) continue;
-      // Protocol biasanya field pertama pada xray-users.db; dukung juga format
-      // username|protocol|... yang dipakai beberapa versi A4N.
-      const username = protocol && protocolIndex === 0 ? fields[1] : fields[0];
+      // Format resmi A4N: protocol|username|secret|expiry|... untuk Xray.
+      if (protocol && lowerFields[0] !== protocol.toLowerCase()) continue;
+      if (!isActiveA4nLine(line, expiryIndex)) continue;
+      const username = protocol ? fields[1] : fields[0];
       if (username && !username.toLowerCase().startsWith("trial")) seen.add(username);
     }
     return seen.size;
