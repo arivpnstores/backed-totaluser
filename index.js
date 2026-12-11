@@ -53,20 +53,50 @@ const countScDatabaseUsers = (callback) => {
   });
 };
 
-const countDatabaseUsers = () => {
-  const ssh = countLines("/etc/a4nstore-tunnel/users.db", (line) => {
-    const username = line.split("|")[0] || "";
-    return line.split("|").length >= 3 && username && !username.toLowerCase().startsWith("trial");
-  });
-  const xray = { vmess: 0, vless: 0, trojan: 0 };
-  try {
-    for (const line of fs.readFileSync("/etc/a4nstore-tunnel/xray-users.db", "utf8").split(/\r?\n/)) {
-      const [protocol, username] = line.split("|");
-      if (xray[protocol] !== undefined && username && !username.toLowerCase().startsWith("trial")) xray[protocol]++;
-    }
-  } catch (_error) {}
-  return { ssh, ...xray };
+// A4N menyimpan akun lama/expired di file yang sama dengan akun aktif.
+// Karena itu jangan menghitung jumlah baris saja: menu A4N hanya menampilkan
+// akun yang belum expired dan setiap username hanya boleh dihitung sekali.
+const isActiveA4nLine = (line) => {
+  if (!line || line.startsWith("#")) return false;
+  const fields = line.split("|").map((field) => field.trim());
+  if (!fields[0] || fields[0].toLowerCase().startsWith("trial")) return false;
+
+  // Format A4N memakai tanggal YYYY-MM-DD (atau DD-MM-YYYY) pada salah satu
+  // field. Jika tanggal ditemukan, pakai tanggal tersebut sebagai expiry.
+  const date = fields.join("|").match(/(?:^|[| ])(\d{4})[-/]?(\d{2})[-/]?(\d{2})(?:$|[| ])/);
+  const dmy = fields.join("|").match(/(?:^|[| ])(\d{2})[-/](\d{2})[-/](\d{4})(?:$|[| ])/);
+  if (date || dmy) {
+    const [, a, b, c] = date || dmy;
+    const expiry = date ? new Date(`${a}-${b}-${c}T23:59:59`) : new Date(`${c}-${b}-${a}T23:59:59`);
+    if (!Number.isNaN(expiry.valueOf()) && expiry < new Date()) return false;
+  }
+  return true;
 };
+
+const countA4nFile = (file, protocol) => {
+  try {
+    const seen = new Set();
+    for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+      const fields = line.split("|").map((field) => field.trim());
+      if (protocol && !fields.includes(protocol)) continue;
+      if (!isActiveA4nLine(line)) continue;
+      // Protocol biasanya field pertama pada xray-users.db; dukung juga format
+      // username|protocol|... yang dipakai beberapa versi A4N.
+      const username = protocol && fields[0] === protocol ? fields[1] : fields[0];
+      if (username && !username.toLowerCase().startsWith("trial")) seen.add(username);
+    }
+    return seen.size;
+  } catch (_error) {
+    return 0;
+  }
+};
+
+const countDatabaseUsers = () => ({
+  ssh: countA4nFile("/etc/a4nstore-tunnel/users.db"),
+  vmess: countA4nFile("/etc/a4nstore-tunnel/xray-users.db", "vmess"),
+  vless: countA4nFile("/etc/a4nstore-tunnel/xray-users.db", "vless"),
+  trojan: countA4nFile("/etc/a4nstore-tunnel/xray-users.db", "trojan"),
+});
 
 const hasA4nstore = () => fs.existsSync("/etc/a4nstore-tunnel/users.db") || fs.existsSync("/etc/a4nstore-tunnel/xray-users.db");
 
